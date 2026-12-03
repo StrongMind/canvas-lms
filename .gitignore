@@ -28,7 +28,6 @@ app/stylesheets/brandable_css_brands
 /db/*.sqlite*
 
 /exports/
-Gemfile.lock
 Gemfile.lock.51
 /log/
 mkmf.log
