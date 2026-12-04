@@ -1,5 +1,6 @@
 production: &default
   encryption_key: <%= ENV["ENCRYPTION_KEY"] %>
+  previous_encryption_keys: <%= ENV["PREVIOUS_ENCRYPTION_KEY"] %>
 
 development:
   <<: *default
