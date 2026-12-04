@@ -1,5 +1,7 @@
 production: &default
   encryption_key: <%= ENV["ENCRYPTION_KEY"] %>
+  # Comma-separated old keys, still accepted for decrypt/verify during a key rotation.
+  previous_encryption_keys: <%= ENV.fetch("PREVIOUS_ENCRYPTION_KEY", "").split(",").map(&:strip).reject(&:empty?).to_json %>
 
 development:
   <<: *default
