@@ -63,8 +63,7 @@ describe "JobStalenessMetric.publish" do
     allow(Rails.logger).to receive(:warn)
 
     allow(Time).to receive(:now).and_return(now)
-    allow(Delayed::Job).to receive(:where).with(attempts: 0).and_return(relation)
-    allow(relation).to receive(:where).with(locked_at: nil).and_return(relation)
+    allow(Delayed::Job).to receive(:where).with(locked_at: nil).and_return(relation)
     allow(relation).to receive(:where).with(next_in_strand: true).and_return(relation)
     allow(relation).to receive(:where).with("run_at <= ?", instance_of(DateTime)).and_return(relation)
     allow(relation).to receive(:minimum).with(:run_at).and_return(DateTime.now.utc - Rational(1, 24))
@@ -129,7 +128,7 @@ describe "JobStalenessMetric.publish" do
   end
 
   it "rescues and logs when querying delayed jobs raises" do
-    allow(Delayed::Job).to receive(:where).with(attempts: 0).and_raise(StandardError.new("db failure"))
+    allow(Delayed::Job).to receive(:where).with(locked_at: nil).and_raise(StandardError.new("db failure"))
 
     with_job_staleness_metric_flag("true") do
       expect { JobStalenessMetric.publish }.not_to raise_error
@@ -164,6 +163,17 @@ describe "JobStalenessMetric.publish against the jobs table" do
     "string".send_later_enqueue_args(:size, strand: "job_staleness_spec", run_at: 10.minutes.ago)
     "string".send_later_enqueue_args(:size, strand: "job_staleness_spec", run_at: 2.hours.ago)
     expect(Delayed::Job.where(strand: "job_staleness_spec").order(:id).pluck(:next_in_strand)).to eq [true, false]
+
+    JobStalenessMetric.publish
+
+    expect(cloudwatch_client).to have_received(:put_metric_data) do |args|
+      expect(args[:metric_data].first[:value]).to be_within(60).of(10.minutes.to_i)
+    end
+  end
+
+  it "counts a job that is waiting to be retried" do
+    job = "string".send_later_enqueue_args(:size, run_at: 10.minutes.ago)
+    Delayed::Job.where(id: job.id).update_all(attempts: 1)
 
     JobStalenessMetric.publish
 
