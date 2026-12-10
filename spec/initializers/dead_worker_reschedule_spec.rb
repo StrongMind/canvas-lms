@@ -75,6 +75,14 @@ describe MonitoringService do
       expect(Delayed::Job.find(job.id)).to have_attributes(locked_by: 'ip-10-0-0-4.us-west-2.compute.internal:80', attempts: 0)
     end
 
+    it 'hands the job back to the dead lock when releasing it fails, so the next run retries' do
+      job = dead_worker_job
+      allow(job).to receive(:save!).and_raise(ActiveRecord::StatementInvalid, 'canceling statement due to statement timeout')
+
+      expect(MonitoringService.release_job_from_dead_worker(job)).to eq :error
+      expect(Delayed::Job.find(job.id)).to have_attributes(locked_by: dead_lock, attempts: 0)
+    end
+
     it 'lets the rerun job be picked up again once its run_at passes' do
       job = dead_worker_job
       MonitoringService.release_job_from_dead_worker(job)
@@ -84,8 +92,19 @@ describe MonitoringService do
     end
   end
 
-  it 'is scheduled at high priority, ahead of the backlog it clears' do
-    periodic = Delayed::Periodic.scheduled['Reschedule jobs from dead workers']
-    expect(periodic.instance_variable_get(:@job_args)[:priority]).to eq Delayed::HIGH_PRIORITY
+  describe 'the periodic job' do
+    let(:periodic) { Delayed::Periodic.scheduled['Reschedule jobs from dead workers'] }
+
+    it 'is enqueued at high priority, ahead of the backlog it clears' do
+      Delayed::Job.where(strand: periodic.tag).delete_all
+
+      expect(periodic.enqueue.priority).to eq Delayed::HIGH_PRIORITY
+    end
+
+    it 'runs the dead-worker check' do
+      expect(MonitoringService).to receive(:reschedule_jobs_from_dead_workers)
+
+      periodic.perform
+    end
   end
 end
