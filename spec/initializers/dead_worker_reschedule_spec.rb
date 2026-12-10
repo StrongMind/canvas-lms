@@ -39,7 +39,7 @@ describe MonitoringService do
     end
 
     it 'runs a one-attempt job again, later, without its failure hooks' do
-      job = dead_worker_job
+      job = dead_worker_job(max_attempts: 1)
       expect(MonitoringService.release_job_from_dead_worker(job)).to eq :rerun
 
       job = Delayed::Job.find(job.id)
@@ -49,12 +49,17 @@ describe MonitoringService do
     end
 
     it 'fails a one-attempt job on its third lost worker, through the failure hooks' do
-      job = dead_worker_job(attempts: 2)
+      job = dead_worker_job(attempts: 2, max_attempts: 1)
       expect(MonitoringService.release_job_from_dead_worker(job)).to eq :failed
 
       expect(Delayed::Job.where(id: job.id)).to be_empty
       expect(Delayed::Job::Failed.find_by(original_job_id: job.id).last_error).to match(/10\.0\.0\.3 went away/)
       expect(DeadWorkerHookedJob.calls.map(&:first)).to eq [:on_failure, :on_permanent_failure]
+    end
+
+    it 'gives a job with the default max_attempts its normal attempts' do
+      expect(MonitoringService.release_job_from_dead_worker(dead_worker_job(attempts: Delayed::Settings.max_attempts - 2))).to eq :rerun
+      expect(MonitoringService.release_job_from_dead_worker(dead_worker_job(attempts: Delayed::Settings.max_attempts - 1))).to eq :failed
     end
 
     it "uses the job's own max_attempts when it allows more than three" do
