@@ -166,7 +166,7 @@ module JobStalenessMetric
     # Log the age in seconds of the oldest runnable job.
     age = (DateTime.now.utc - (Delayed::Job.where(attempts: 0)
                                            .where(locked_at: nil)
-                                           .where(next_in_strand: false)
+                                           .where(next_in_strand: true)
                                            .where('run_at <= ?', DateTime.now.utc)
                                            .minimum(:run_at)&.to_datetime || DateTime.now.utc)).to_i
 

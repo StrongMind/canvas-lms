@@ -65,7 +65,7 @@ describe "JobStalenessMetric.publish" do
     allow(Time).to receive(:now).and_return(now)
     allow(Delayed::Job).to receive(:where).with(attempts: 0).and_return(relation)
     allow(relation).to receive(:where).with(locked_at: nil).and_return(relation)
-    allow(relation).to receive(:where).with(next_in_strand: false).and_return(relation)
+    allow(relation).to receive(:where).with(next_in_strand: true).and_return(relation)
     allow(relation).to receive(:where).with("run_at <= ?", instance_of(DateTime)).and_return(relation)
     allow(relation).to receive(:minimum).with(:run_at).and_return(DateTime.now.utc - Rational(1, 24))
   end
@@ -96,6 +96,14 @@ describe "JobStalenessMetric.publish" do
     end
 
     expect(cloudwatch_client).to have_received(:put_metric_data).once
+  end
+
+  it "measures only jobs that are ready to run, not ones waiting behind a strand" do
+    with_job_staleness_metric_flag("true") do
+      JobStalenessMetric.publish
+    end
+
+    expect(relation).to have_received(:where).with(next_in_strand: true)
   end
 
   it "throttles repeated calls within one minute on the same thread" do
