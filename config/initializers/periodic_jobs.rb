@@ -197,4 +197,8 @@ Rails.configuration.after_initialize do
   Delayed::Periodic.cron 'Alert long running jobs', '0 * * * *' do
     MonitoringService.alert_long_running_jobs
   end
+
+  Delayed::Periodic.cron 'Reschedule jobs from dead workers', '*/5 * * * *' do
+    MonitoringService.reschedule_jobs_from_dead_workers
+  end
 end
