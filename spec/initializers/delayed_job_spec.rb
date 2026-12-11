@@ -63,9 +63,8 @@ describe "JobStalenessMetric.publish" do
     allow(Rails.logger).to receive(:warn)
 
     allow(Time).to receive(:now).and_return(now)
-    allow(Delayed::Job).to receive(:where).with(attempts: 0).and_return(relation)
-    allow(relation).to receive(:where).with(locked_at: nil).and_return(relation)
-    allow(relation).to receive(:where).with(next_in_strand: false).and_return(relation)
+    allow(Delayed::Job).to receive(:where).with(locked_at: nil).and_return(relation)
+    allow(relation).to receive(:where).with(next_in_strand: true).and_return(relation)
     allow(relation).to receive(:where).with("run_at <= ?", instance_of(DateTime)).and_return(relation)
     allow(relation).to receive(:minimum).with(:run_at).and_return(DateTime.now.utc - Rational(1, 24))
   end
@@ -129,12 +128,57 @@ describe "JobStalenessMetric.publish" do
   end
 
   it "rescues and logs when querying delayed jobs raises" do
-    allow(Delayed::Job).to receive(:where).with(attempts: 0).and_raise(StandardError.new("db failure"))
+    allow(Delayed::Job).to receive(:where).with(locked_at: nil).and_raise(StandardError.new("db failure"))
 
     with_job_staleness_metric_flag("true") do
       expect { JobStalenessMetric.publish }.not_to raise_error
     end
 
     expect(Rails.logger).to have_received(:warn).with(/JobStaleness/)
+  end
+end
+
+describe "JobStalenessMetric.publish against the jobs table" do
+  let(:cloudwatch_client) { instance_double(Aws::CloudWatch::Client, put_metric_data: nil) }
+
+  around do |example|
+    previous = ENV["JOB_STALENESS_METRIC_ENABLED"]
+    ENV["JOB_STALENESS_METRIC_ENABLED"] = "true"
+    example.run
+  ensure
+    previous.nil? ? ENV.delete("JOB_STALENESS_METRIC_ENABLED") : ENV["JOB_STALENESS_METRIC_ENABLED"] = previous
+  end
+
+  before do
+    Thread.current[JobStalenessMetric::NEXT_PUBLISH_AT_KEY] = nil
+    allow(Aws::CloudWatch::Client).to receive(:new).with(region: "us-west-2").and_return(cloudwatch_client)
+    Delayed::Job.delete_all
+  end
+
+  after do
+    Thread.current[JobStalenessMetric::NEXT_PUBLISH_AT_KEY] = nil
+  end
+
+  it "reports the age of the runnable strand head, not the older job blocked behind it" do
+    "string".send_later_enqueue_args(:size, strand: "job_staleness_spec", run_at: 10.minutes.ago)
+    "string".send_later_enqueue_args(:size, strand: "job_staleness_spec", run_at: 2.hours.ago)
+    expect(Delayed::Job.where(strand: "job_staleness_spec").order(:id).pluck(:next_in_strand)).to eq [true, false]
+
+    JobStalenessMetric.publish
+
+    expect(cloudwatch_client).to have_received(:put_metric_data) do |args|
+      expect(args[:metric_data].first[:value]).to be_within(60).of(10.minutes.to_i)
+    end
+  end
+
+  it "counts a job that is waiting to be retried" do
+    job = "string".send_later_enqueue_args(:size, run_at: 10.minutes.ago)
+    Delayed::Job.where(id: job.id).update_all(attempts: 1)
+
+    JobStalenessMetric.publish
+
+    expect(cloudwatch_client).to have_received(:put_metric_data) do |args|
+      expect(args[:metric_data].first[:value]).to be_within(60).of(10.minutes.to_i)
+    end
   end
 end
