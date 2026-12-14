@@ -27,12 +27,9 @@ module Canvas
         require 'aws-sdk-s3'
         @folder = folder
         @config = Canvas::Cdn.config
-        s3_options = { region: config.region }
-        if config.aws_access_key_id.present? && config.aws_secret_access_key.present?
-          s3_options[:access_key_id] = config.aws_access_key_id
-          s3_options[:secret_access_key] = config.aws_secret_access_key
-        end
-        @s3 = Aws::S3::Resource.new(s3_options)
+        @s3 = Aws::S3::Resource.new(access_key_id: config.aws_access_key_id,
+                          secret_access_key: config.aws_secret_access_key,
+                          region: config.region)
         @bucket = @s3.bucket(config.bucket)
         @mutex = Mutex.new
       end
