@@ -52,7 +52,11 @@ namespace :strongmind do
       end
     end
 
-    s3 = Aws::S3::Resource.new(region: ENV['AWS_REGION'], access_key_id: ENV['S3_ACCESS_KEY_ID'], secret_access_key: ENV['S3_ACCESS_KEY'])
+    s3_options = { region: ENV['AWS_REGION'] }
+    if ENV['S3_ACCESS_KEY_ID'].present? && ENV['S3_ACCESS_KEY'].present?
+      s3_options.merge!(access_key_id: ENV['S3_ACCESS_KEY_ID'], secret_access_key: ENV['S3_ACCESS_KEY'])
+    end
+    s3 = Aws::S3::Resource.new(s3_options)
     obj = s3.bucket(ENV['S3_BUCKET_NAME']).object('reset_eula/reset_eula.log')
     obj.upload_file('/tmp/reset_eula.log')
   end
@@ -179,7 +183,11 @@ namespace :strongmind do
           end
       end
       csv.close
-      s3 = Aws::S3::Resource.new(region: ENV['AWS_REGION'], access_key_id: ENV['S3_ACCESS_KEY_ID'], secret_access_key: ENV['S3_ACCESS_KEY'])
+      s3_options = { region: ENV['AWS_REGION'] }
+      if ENV['S3_ACCESS_KEY_ID'].present? && ENV['S3_ACCESS_KEY'].present?
+        s3_options.merge!(access_key_id: ENV['S3_ACCESS_KEY_ID'], secret_access_key: ENV['S3_ACCESS_KEY'])
+      end
+      s3 = Aws::S3::Resource.new(s3_options)
       obj = s3.bucket(ENV['S3_BUCKET_NAME']).object("due_date_redistribute/#{CSV_FILE_NAME}")
       obj.upload_file(CSV_FILE_NAME)
     end

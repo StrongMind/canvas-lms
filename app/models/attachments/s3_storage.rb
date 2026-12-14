@@ -69,21 +69,34 @@ class Attachments::S3Storage
   end
 
   def cred_params(datetime)
-    access_key = bucket.client.config.access_key_id
+    creds = credentials(datetime)
     day_string = datetime[0,8]
     region = bucket.client.config.region
-    credential = "#{access_key}/#{day_string}/#{region}/s3/aws4_request"
-    {
+    credential = "#{creds.access_key_id}/#{day_string}/#{region}/s3/aws4_request"
+    params = {
       'x-amz-credential' => credential,
       'x-amz-algorithm' => "AWS4-HMAC-SHA256",
       'x-amz-date' => datetime
     }
+    params['x-amz-security-token'] = creds.session_token if creds.session_token.present?
+    params
+  end
+
+  # Resolved credentials (static keys or a refreshing provider such as the ECS
+  # task role). One snapshot per upload datetime so the credential, token and
+  # signature of a single upload always come from the same key pair.
+  def credentials(datetime)
+    unless @credentials_datetime == datetime
+      @credentials = bucket.client.config.credentials.credentials
+      @credentials_datetime = datetime
+    end
+    @credentials
   end
 
   def shared_secret(datetime)
     config = bucket.client.config
     sha256 = OpenSSL::Digest::SHA256.new
-    date_key = OpenSSL::HMAC.digest(sha256, "AWS4#{config.secret_access_key}", datetime[0,8])
+    date_key = OpenSSL::HMAC.digest(sha256, "AWS4#{credentials(datetime).secret_access_key}", datetime[0,8])
     date_region_key = OpenSSL::HMAC.digest(sha256, date_key, config.region)
     date_region_service_key = OpenSSL::HMAC.digest(sha256, date_region_key, "s3")
     OpenSSL::HMAC.digest(sha256, date_region_service_key, "aws4_request")
