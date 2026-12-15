@@ -40,21 +40,70 @@ nb3JpdGhtIjogIkFXUzQtSE1BQy1TSEEyNTYifSwNCiAgICB7IngtYW16LWRhdGUiOiAi
 MjAxNTEyMjlUMDAwMDAwWiIgfQ0KICBdDQp9
 STS
     let(:signature) { "8afdbf4008c03f22c2cd3cdb72e4afbb1f6a588f3255ac628749a66d7f09699e" }
+    let(:credentials) { Aws::Credentials.new(access_key_id, secret_access_key) }
     let(:bucket) do
       config = double("config", {
-        secret_access_key: secret_access_key,
+        credentials: credentials,
         region: "us-east-1"
       })
       client = double("client", config: config)
-      double("bucket", client: client)
+      double("bucket", client: client, name: "sigv4examplebucket")
     end
 
     it "follows the v4 signing example from AWS" do
       client = double("client", client: config)
-      expect(attachment).to receive(:bucket).and_return(bucket)
+      allow(attachment).to receive(:bucket).and_return(bucket)
       store = Attachments::S3Storage.new(attachment)
       sig_key, sig_val = store.sign_policy(string_to_sign, datetime)
       expect(sig_val).to eq signature
+    end
+
+    context "with static keys" do
+      before { allow(attachment).to receive(:bucket).and_return(bucket) }
+
+      it "does not add a security token" do
+        store = Attachments::S3Storage.new(attachment)
+        expect(store.cred_params(datetime)).to eq({
+          'x-amz-credential' => "#{access_key_id}/20151229/us-east-1/s3/aws4_request",
+          'x-amz-algorithm' => "AWS4-HMAC-SHA256",
+          'x-amz-date' => datetime
+        })
+      end
+    end
+
+    context "with role credentials" do
+      let(:role_credentials) { Aws::Credentials.new("ASIAROLEEXAMPLE", secret_access_key, "role-session-token") }
+      let(:credentials) { double("provider", credentials: role_credentials) }
+      let(:store) { Attachments::S3Storage.new(attachment) }
+
+      before { allow(attachment).to receive(:bucket).and_return(bucket) }
+
+      it "uses the resolved access key and adds the session token" do
+        params = store.cred_params(datetime)
+        expect(params['x-amz-credential']).to eq "ASIAROLEEXAMPLE/20151229/us-east-1/s3/aws4_request"
+        expect(params['x-amz-security-token']).to eq "role-session-token"
+      end
+
+      it "adds the session token to the policy conditions" do
+        policy = store.amend_policy_conditions({ 'conditions' => [] }, datetime: datetime)
+        expect(policy['conditions']).to include({ 'x-amz-security-token' => "role-session-token" })
+      end
+
+      it "signs with the resolved secret" do
+        _sig_key, sig_val = store.sign_policy(string_to_sign, datetime)
+        expect(sig_val).to eq signature
+      end
+
+      it "uses one credential snapshot for the credential and the signature" do
+        rotated = Aws::Credentials.new("ASIAROTATED", "rotated-secret", "rotated-token")
+        allow(credentials).to receive(:credentials).and_return(role_credentials, rotated)
+
+        expect(store.cred_params(datetime)['x-amz-credential']).to start_with "ASIAROLEEXAMPLE/"
+        _sig_key, sig_val = store.sign_policy(string_to_sign, datetime)
+        expect(sig_val).to eq signature
+
+        expect(store.cred_params("20151230T000000Z")['x-amz-credential']).to start_with "ASIAROTATED/"
+      end
     end
   end
 end

@@ -902,7 +902,7 @@ describe FilesController do
       expect(json['id']).to eql(assigns[:attachment].id)
       expect(json['upload_url']).not_to be_nil
       expect(json['upload_params']).to be_present
-      expect(json['upload_params']['x-amz-credential']).to start_with('stub_id')
+      expect(json['upload_params']['x-amz-credential']).to start_with('stubbed-akid')
     end
 
     it "allows specifying a content_type" do
@@ -949,7 +949,7 @@ describe FilesController do
       expect(json['id']).to eql(assigns[:attachment].id)
       expect(json['upload_url']).not_to be_nil
       expect(json['upload_params']).to be_present
-      expect(json['upload_params']['x-amz-credential']).to start_with('stub_id')
+      expect(json['upload_params']['x-amz-credential']).to start_with('stubbed-akid')
     end
 
     it "should associate assignment submission for a group assignment with the group" do
